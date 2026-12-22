@@ -12,9 +12,9 @@ What it does:
 
 - **Model auto-discovery** — reads `GET /v1/models` and writes the inventory
   into the `omniroute` provider's `models` map in `opencode.jsonc`.
-- **Image models** — models whose output is image-only are registered with
-  `type: "image"` and the image runtime package, so they can be called through
-  OpenCode's image generation (for example `agnes/agnes-image-2.5-flash`).
+- **Media models excluded** — image, video, and TTS/audio/speech models are
+  skipped during sync, and synced chat models are registered with
+  `reasoning: true`.
 - **Web search** — registers `omniroute` as a web search provider by wrapping
   `POST /v1/search`. The gateway's response is mapped to OpenCode's search
   result shape.
@@ -58,7 +58,7 @@ node omniroute-sync.mjs
 ```
 
 It reads the same `/v1/models` endpoint and writes the `providers.omniroute`
-block, including `type: "image"` metadata for image models.
+block, excluding image, video, and TTS models and setting `reasoning: true`.
 
 ## Requirements
 

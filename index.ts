@@ -1,9 +1,10 @@
 ﻿/**
  * Omniroute auto-discovery plugin for OpenCode.
  *
- * Registers the `omniroute` provider inventory (chat + image models) and a
- * `omniroute` web search provider straight from the gateway's
- * OpenAI-compatible API, and keeps them in sync on a light interval.
+ * Registers the `omniroute` provider inventory (chat models, excluding image,
+ * video, and TTS models) and a `omniroute` web search provider straight from
+ * the gateway's OpenAI-compatible API, and keeps them in sync on a light
+ * interval.
  *
  * Everything runs in-process inside the OpenCode server: no child processes,
  * no flashing terminal windows, and the config file is only rewritten when
@@ -21,7 +22,6 @@ import { dirname, join } from "node:path"
 const PROVIDER_ID = "omniroute"
 const PROVIDER_NAME = "OmniRoute"
 const PACKAGE = "@ai-sdk/openai-compatible"
-const IMAGE_PACKAGE = "@opencode/ai/providers/openai-compatible/images"
 /** Fallback gateway root when the config has no omniroute entry yet. */
 const DEFAULT_BASE = "https://omniroute.domainbot.my.id"
 const CONFIG_PATH = join(homedir(), ".config", "opencode", "opencode.jsonc")
@@ -31,8 +31,8 @@ const MIN_SYNC_GAP = 60 * 1000
 
 const DEFAULT_CONTEXT = 200_000
 const DEFAULT_OUTPUT = 32_000
-const NON_REASONING_TYPES = new Set(["image", "video", "tts", "audio", "speech"])
-const NON_REASONING_OUTPUTS = new Set(["image", "video", "audio", "speech"])
+const EXCLUDED_TYPES = new Set(["image", "video", "tts", "audio", "speech"])
+const EXCLUDED_OUTPUTS = new Set(["image", "video", "audio", "speech"])
 const TTS_ID_PATTERN = /(?:^|[-_/:.])tts(?:$|[-_/:.])/i
 
 const DEBUG_LOG = join(homedir(), ".local", "share", "opencode", "omniroute-discovery.log")
@@ -116,7 +116,7 @@ async function fetchInventory(): Promise<ModelEntry[]> {
   return Array.isArray(body?.data) ? body.data : []
 }
 
-/** Build the V2 models map, marking image models and defaulting reasoning on for chat models. */
+/** Build the V2 models map, excluding image/video/TTS models and enabling reasoning. */
 function buildModels(entries: ModelEntry[]): Record<string, any> {
   const models: Record<string, any> = {}
   for (const entry of entries) {
@@ -125,32 +125,20 @@ function buildModels(entries: ModelEntry[]): Record<string, any> {
     const output = Array.isArray(entry.output_modalities)
       ? entry.output_modalities.map((m) => String(m).toLowerCase())
       : []
-    const isImage = output.includes("image") && !output.includes("text")
-    const isNonReasoning =
-      NON_REASONING_TYPES.has(type) ||
-      (!output.includes("text") && output.some((m) => NON_REASONING_OUTPUTS.has(m))) ||
+    const isExcluded =
+      EXCLUDED_TYPES.has(type) ||
+      (!output.includes("text") && output.some((m) => EXCLUDED_OUTPUTS.has(m))) ||
       TTS_ID_PATTERN.test(entry.id)
+    if (isExcluded) continue
 
-    const model: any = {
+    models[entry.id] = {
       name: entry.name || entry.id,
       limit: {
         context: entry.context_length! > 0 ? entry.context_length! : DEFAULT_CONTEXT,
         output: entry.max_output_tokens! > 0 ? entry.max_output_tokens! : DEFAULT_OUTPUT,
       },
-      reasoning: !isNonReasoning,
+      reasoning: true,
     }
-
-    if (isImage) {
-      model.type = "image"
-      // The image route lives in a sibling package entry; without it OpenCode
-      // treats the model as chat-only and rejects /generate/image calls.
-      model.package = IMAGE_PACKAGE
-      if (Array.isArray(entry.supported_sizes) && entry.supported_sizes.length) {
-        model.imageSizes = entry.supported_sizes.slice()
-      }
-    }
-
-    models[entry.id] = model
   }
   return models
 }
