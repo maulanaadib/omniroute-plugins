@@ -31,6 +31,9 @@ export const CONFIG_PATH = join(homedir(), ".config", "opencode", "opencode.json
 
 const DEFAULT_CONTEXT = 200_000
 const DEFAULT_OUTPUT = 32_000
+const NON_REASONING_TYPES = new Set(["image", "video", "tts", "audio", "speech"])
+const NON_REASONING_OUTPUTS = new Set(["image", "video", "audio", "speech"])
+const TTS_ID_PATTERN = /(?:^|[-_/:.])tts(?:$|[-_/:.])/i
 
 const V2_ACTION_TO_V1_KEY = {
   shell: "bash",
@@ -81,15 +84,22 @@ function buildModels(entries) {
   const models = {}
   for (const entry of entries) {
     if (!entry?.id) continue
-    const output = Array.isArray(entry.output_modalities) ? entry.output_modalities : []
+    const type = typeof entry.type === "string" ? entry.type.toLowerCase() : ""
+    const output = Array.isArray(entry.output_modalities)
+      ? entry.output_modalities.map((m) => String(m).toLowerCase())
+      : []
     const isImage = output.includes("image") && !output.includes("text")
+    const isNonReasoning =
+      NON_REASONING_TYPES.has(type) ||
+      (!output.includes("text") && output.some((m) => NON_REASONING_OUTPUTS.has(m))) ||
+      TTS_ID_PATTERN.test(entry.id)
     const model = {
       name: entry.name || entry.id,
       limit: {
         context: entry.context_length > 0 ? entry.context_length : DEFAULT_CONTEXT,
         output: entry.max_output_tokens > 0 ? entry.max_output_tokens : DEFAULT_OUTPUT,
       },
-      reasoning: entry.capabilities?.reasoning === true,
+      reasoning: !isNonReasoning,
     }
     if (isImage) {
       model.type = "image"

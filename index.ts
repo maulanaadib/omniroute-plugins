@@ -31,6 +31,9 @@ const MIN_SYNC_GAP = 60 * 1000
 
 const DEFAULT_CONTEXT = 200_000
 const DEFAULT_OUTPUT = 32_000
+const NON_REASONING_TYPES = new Set(["image", "video", "tts", "audio", "speech"])
+const NON_REASONING_OUTPUTS = new Set(["image", "video", "audio", "speech"])
+const TTS_ID_PATTERN = /(?:^|[-_/:.])tts(?:$|[-_/:.])/i
 
 const DEBUG_LOG = join(homedir(), ".local", "share", "opencode", "omniroute-discovery.log")
 
@@ -89,6 +92,7 @@ function apiKey(): string | undefined {
 type ModelEntry = {
   id?: string
   name?: string
+  type?: string
   context_length?: number
   max_input_tokens?: number
   max_output_tokens?: number
@@ -112,13 +116,20 @@ async function fetchInventory(): Promise<ModelEntry[]> {
   return Array.isArray(body?.data) ? body.data : []
 }
 
-/** Build the V2 models map, marking image models so OpenCode can call them. */
+/** Build the V2 models map, marking image models and defaulting reasoning on for chat models. */
 function buildModels(entries: ModelEntry[]): Record<string, any> {
   const models: Record<string, any> = {}
   for (const entry of entries) {
     if (!entry?.id) continue
-    const output = Array.isArray(entry.output_modalities) ? entry.output_modalities : []
+    const type = typeof entry.type === "string" ? entry.type.toLowerCase() : ""
+    const output = Array.isArray(entry.output_modalities)
+      ? entry.output_modalities.map((m) => String(m).toLowerCase())
+      : []
     const isImage = output.includes("image") && !output.includes("text")
+    const isNonReasoning =
+      NON_REASONING_TYPES.has(type) ||
+      (!output.includes("text") && output.some((m) => NON_REASONING_OUTPUTS.has(m))) ||
+      TTS_ID_PATTERN.test(entry.id)
 
     const model: any = {
       name: entry.name || entry.id,
@@ -126,7 +137,7 @@ function buildModels(entries: ModelEntry[]): Record<string, any> {
         context: entry.context_length! > 0 ? entry.context_length! : DEFAULT_CONTEXT,
         output: entry.max_output_tokens! > 0 ? entry.max_output_tokens! : DEFAULT_OUTPUT,
       },
-      reasoning: entry.capabilities?.reasoning === true,
+      reasoning: !isNonReasoning,
     }
 
     if (isImage) {
